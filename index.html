@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빅 스몰</title>
+<meta name="claude:search" content="빅 스몰은 딜러와 한 명이 숫자 카드로 대결하고 나머지가 BIG/SMALL에 칩을 거는 2~9인 카드 베팅 게임입니다. 한 기기에서 사람끼리 번갈아 하거나 컴퓨터 상대와 함께 할 수 있습니다. 녹색 펠트 테이블 위에 상아색 카드와 칩이 놓인 카지노 테이블 모양입니다. 하이로우, 대소 맞히기와 비슷한 게임입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 늦은 밤 카드 테이블, 차분하지만 긴장감 있게
+   IDEA: 딜러 맞은편에 깔린 펠트 테이블과 BIG/SMALL 베팅 구역
+   PICTURE: 펠트 위 딜러 카드 vs 뒷면 카드, 양옆에 쌓이는 칩
+   COLOUR and TYPE: 짙은 펠트 녹색, 상아색 카드, BIG 주홍 / SMALL 하늘; Black Han Sans + Noto Sans KR
+   LAYOUT: 테이블과 행동 패널이 왼쪽, 플레이어·기록이 오른쪽; 좁으면 세로로 */
+:root{color-scheme:dark;--bg:#0b1d1a;--felt:#0f4a40;--felt2:#0b3a32;--ink:#f3eee2;--mute:#a9bdb6;--ivory:#f7f1e1;--cardink:#1d1a16;--big:#ec5b3a;--small:#3d93d6;--gold:#e9c46a;--line:rgba(255,255,255,.12);--panel:#122a26}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;letter-spacing:.01em}
+button{font:inherit;color:inherit;cursor:pointer;border:0;min-height:44px;border-radius:10px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.btn{background:rgba(255,255,255,.08);padding:0 16px;border:1px solid var(--line)}
+.btn:hover:not(:disabled){background:rgba(255,255,255,.14)}
+.btn.pri{background:var(--gold);color:#1d1a16;border:0;font-weight:700}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>
+/* ▼ Firebase 설정 — 온라인 방에 필요합니다.
+   Firebase 콘솔 → 프로젝트 설정 → 내 앱(웹 앱)에서 firebaseConfig 값을 복사해 null 자리에 붙여 넣으세요.
+   예) window.FIREBASE_CONFIG = { apiKey: "...", authDomain: "...", databaseURL: "https://...firebasedatabase.app", projectId: "...", appId: "..." };
+   databaseURL이 꼭 있어야 합니다. 비워 두면 '이 기기에서' 모드만 쓸 수 있어요. */
+window.FIREBASE_CONFIG = null;
+</script>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px max(3vw,14px);border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:32px;line-height:1.05}
+header h1 b{color:var(--big)} header h1 i{color:var(--small);font-style:normal}
+#roundInfo{color:var(--mute);font-size:15px}
+header .sp{flex:1}
+header .tools{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<header>
+  <h1><b>빅</b> <i>스몰</i></h1>
+  <span id="roundInfo"></span>
+  <span class="sp"></span>
+  <div class="tools">
+    <button class="btn" id="bRules">규칙</button>
+    <button class="btn" id="bUndo">되돌리기</button>
+    <button class="btn" id="bNew">새 게임</button>
+  </div>
+</header>
+
+<style>
+#setup{max-width:760px;margin:0 auto;padding:28px max(4vw,16px) 48px}
+#setup h2{font-size:36px;line-height:1.05;margin:0 0 6px}
+#setup p{color:var(--mute);margin:0 0 22px}
+.label{font-weight:700;margin:18px 0 8px}
+.counts{display:flex;flex-wrap:wrap;gap:8px}
+.counts button{width:52px;background:var(--panel);border:1px solid var(--line);font-weight:700}
+.counts button.on{background:var(--gold);color:#1d1a16}
+.counts small{color:var(--mute);align-self:center;margin-left:6px;font-size:14px}
+.seat{display:grid;grid-template-columns:18px minmax(0,1fr) auto auto;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+.dot{width:16px;height:16px;border-radius:50%;display:inline-block;flex:none}
+.seat input,.seat select{font:16px "Noto Sans KR",sans-serif;background:#0b1d1a;color:var(--ink);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 10px;width:100%}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border-radius:0;padding:0 12px;background:transparent;font-size:15px}
+.seg button.on{background:rgba(233,196,106,.22);color:var(--gold);font-weight:700}
+.seat select{width:auto}
+@media(max-width:600px){.seat{grid-template-columns:18px minmax(0,1fr) auto}.seat select{grid-column:2/4}}
+.wide{margin-top:20px;width:100%;font-size:18px;min-height:52px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.tabs button{flex:1 1 140px;background:var(--panel);border:1px solid var(--line);font-weight:700}
+.tabs button.on{background:var(--gold);color:#1d1a16}
+.note{background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.4);border-radius:12px;padding:12px 14px;margin:12px 0;font-size:15px}
+.field{font:16px "Noto Sans KR",sans-serif;background:#0b1d1a;color:var(--ink);border:1px solid var(--line);border-radius:10px;height:48px;padding:0 12px;width:100%;display:block}
+.code-in{font-family:"Black Han Sans",sans-serif;font-size:28px;letter-spacing:.3em;text-transform:uppercase;max-width:220px}
+label.label{display:block}
+.err{color:#ff9a8a;margin-top:12px;min-height:1.5em}
+.mute{color:var(--mute)}
+#lobby{max-width:640px;margin:0 auto;padding:28px max(4vw,16px) 48px}
+#lobby h2{font-size:36px;line-height:1.05;margin:0 0 12px}
+.bigcode{font-size:18px;color:var(--mute)}.bigcode b{display:block;font-family:"Black Han Sans";font-weight:400;font-size:64px;line-height:1.1;letter-spacing:.2em;color:var(--gold)}
+.share{display:flex;gap:8px;margin:12px 0}.share .btn{white-space:nowrap;flex:none}
+.lseat{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.lseat .nm{font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lseat .tag,.seat .tag{font-size:13px;color:var(--mute);white-space:nowrap}
+#lobby .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+</style>
+<section id="setup">
+  <h2>새 게임</h2>
+  <p>한 명이 딜러와 카드로 대결하고, 나머지는 대결자의 카드가 딜러 카드보다 클지(BIG) 작을지(SMALL) 칩을 겁니다. 마지막에 칩이 가장 많은 사람이 이깁니다.</p>
+  <div class="tabs"><button data-m="local">이 기기에서</button><button data-m="create">온라인 방 만들기</button><button data-m="join">온라인 방 참가</button></div>
+  <div id="netMsg" class="note hide">온라인 방을 쓰려면 index.html 위쪽의 <code>FIREBASE_CONFIG</code>에 Firebase 설정을 넣어야 해요. 방법은 함께 드린 안내서(README.md)에 있어요.</div>
+  <div id="pLocalCreate">
+    <div class="label">인원</div>
+    <div class="counts" id="counts"></div>
+    <div class="label">자리 설정</div>
+    <div id="seats"></div>
+    <button class="btn pri wide" id="startBtn">게임 시작</button>
+  </div>
+  <div id="pJoin" class="hide">
+    <label class="label" for="joinCode">방 코드</label>
+    <input id="joinCode" class="field code-in" maxlength="4" autocomplete="off" placeholder="ABCD">
+    <label class="label" for="joinName">내 이름</label>
+    <input id="joinName" class="field" maxlength="12" placeholder="이름">
+    <button class="btn pri wide" id="joinBtn">참가하기</button>
+  </div>
+  <div id="setupErr" class="err" role="alert"></div>
+</section>
+
+<section id="lobby" class="hide">
+  <h2>대기실</h2>
+  <div class="bigcode">방 코드 <b id="lbCode"></b></div>
+  <div class="share"><input id="lbLink" class="field" readonly aria-label="참가 링크"><button class="btn" id="lbCopy">링크 복사</button></div>
+  <p id="lbMsg"></p>
+  <div id="lbSeats"></div>
+  <div class="acts"><button class="btn pri" id="lbStart">게임 시작</button><button class="btn" id="lbLeave">방 나가기</button></div>
+</section>
+
+<style>
+#game{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;padding:16px max(3vw,14px) 40px;max-width:1240px;margin:0 auto}
+@media(max-width:900px){#game{grid-template-columns:minmax(0,1fr)}}
+.felt{position:relative;border-radius:28px;padding:22px;background:radial-gradient(ellipse at 50% 35%,#16695a 0%,var(--felt) 45%,var(--felt2) 100%);box-shadow:inset 0 0 0 10px #2b1d14,inset 0 0 0 12px #7a5a36,inset 0 0 60px rgba(0,0,0,.45),0 18px 40px rgba(0,0,0,.4);min-height:360px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:16px;align-items:stretch}
+.zone{border:2px dashed rgba(255,255,255,.35);border-radius:18px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:8px;margin:14px 0}
+.zone h3{margin:0;font-size:34px;line-height:1}
+.zone .sub{font-size:14px;color:rgba(255,255,255,.75);margin-top:-4px}
+.zone.big h3{color:#ff8a6d}.zone.small h3{color:#8cc6f2}
+.zone.win{border-style:solid;border-color:var(--gold);background:rgba(233,196,106,.12)}
+.bets{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;background:rgba(0,0,0,.35);font-size:14px;white-space:nowrap}
+.chip .c{width:26px;height:26px;border-radius:50%;border:3px dashed rgba(255,255,255,.85);display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff}
+.center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 6px}
+.who{font-size:14px;color:rgba(255,255,255,.85);text-align:center;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vs{font-family:"Black Han Sans";font-size:22px;color:var(--gold)}
+.card{width:84px;height:118px;border-radius:12px;background:var(--ivory);color:var(--cardink);display:grid;place-items:center;font-family:"Black Han Sans";font-size:52px;line-height:1;box-shadow:0 6px 0 #c9bfa4,0 12px 18px rgba(0,0,0,.4);position:relative;transition:transform .2s}
+.card::before,.card::after{content:attr(data-v);position:absolute;font-size:15px}
+.card::before{top:6px;left:9px}.card::after{bottom:6px;right:9px;transform:rotate(180deg)}
+.card.back{background:repeating-linear-gradient(45deg,#7a2233 0 8px,#8f2b3e 8px 16px);border:5px solid var(--ivory)}
+.card.back::before,.card.back::after{content:none}
+.card.empty{background:transparent;border:2px dashed rgba(255,255,255,.35);box-shadow:none}
+.card.dealer{color:#7a2233}
+.pop{animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.6) rotateY(80deg);opacity:.2}to{transform:none;opacity:1}}
+@media(max-width:600px){.felt{grid-template-columns:1fr 1fr;padding:16px}.center{grid-column:1/3;grid-row:1;flex-direction:row;flex-wrap:wrap}.zone{margin:0}.zone h3{font-size:26px}.card{width:70px;height:98px;font-size:42px}}
+#status{margin:14px 4px 0;color:var(--mute);min-height:26px}
+#status b{color:var(--ink)}
+.result{grid-column:1/-1;background:rgba(10,24,21,.94);border:1px solid var(--gold);border-radius:16px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;animation:pop .25s ease-out;z-index:2}
+.result h3{margin:0;font-size:26px;line-height:1.1;flex-basis:100%}
+.result .d{font-size:15px;white-space:nowrap}
+.plus{color:#7fe0a8}.minus{color:#ff9a8a}
+.result button{margin-left:auto}
+</style>
+<main id="game" class="hide">
+  <div>
+    <div class="felt" id="felt"></div>
+    <div id="status"></div>
+
+<style>
+#action{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-height:120px}
+#action h3{margin:0 0 4px;font-size:24px;line-height:1.1}
+#action p{margin:0 0 12px;color:var(--mute);font-size:15px}
+.hand{display:flex;flex-wrap:wrap;gap:8px}
+.hand button{width:52px;height:72px;padding:0;background:var(--ivory);color:var(--cardink);font-family:"Black Han Sans";font-size:28px;border-radius:9px;box-shadow:0 4px 0 #c9bfa4;transition:transform .15s}
+.hand button.sel{transform:translateY(-8px);box-shadow:0 0 0 3px var(--gold),0 8px 0 #c9bfa4}
+.hand button.used{background:rgba(255,255,255,.08);color:rgba(255,255,255,.3);box-shadow:none;text-decoration:line-through}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.side{flex:1 1 140px;min-height:64px;font-family:"Black Han Sans";font-size:26px;border:2px solid transparent}
+.side.big{background:rgba(236,91,58,.18);color:#ff8a6d}.side.small{background:rgba(61,147,214,.18);color:#8cc6f2}
+.side.on.big{background:var(--big);color:#fff;border-color:#fff}.side.on.small{background:var(--small);color:#fff;border-color:#fff}
+.amt{display:flex;align-items:center;gap:8px}
+.amt .v{min-width:56px;text-align:center;font-size:28px}
+.amt button{width:44px;background:rgba(255,255,255,.08)}
+.odds{font-size:14px;color:var(--mute)}
+</style>
+    <div id="action"></div>
+  </div>
+
+<style>
+aside h2{font-size:22px;margin:0 0 10px}
+.pl{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px;border-left:6px solid var(--pc)}
+.pl.cur{box-shadow:0 0 0 2px var(--gold)}
+.pl .top{display:flex;align-items:center;gap:8px}
+.pl .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl .tag{font-size:12px;color:var(--mute);white-space:nowrap}
+.pl .chips{margin-left:auto;font-family:"Black Han Sans";font-size:24px;white-space:nowrap}
+.pl .chips small{font-family:"Noto Sans KR";font-size:13px;color:var(--mute)}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.1);white-space:nowrap}
+.badge.duel{background:var(--gold);color:#1d1a16;font-weight:700}
+.minis{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px;font-size:12px}
+.minis span{width:20px;height:20px;border-radius:4px;background:var(--ivory);color:var(--cardink);display:grid;place-items:center;font-weight:700}
+.minis span.u{background:rgba(255,255,255,.07);color:rgba(255,255,255,.28)}
+.meta{font-size:13px;color:var(--mute);margin-top:4px}
+#log{margin-top:16px;max-height:340px;overflow:auto;font-size:14px;border-top:1px solid var(--line);padding-top:10px}
+#log div{padding:6px 0;border-bottom:1px solid var(--line)}
+#log .r{color:var(--gold);font-weight:700;margin-right:6px}
+</style>
+  <aside>
+    <h2>플레이어</h2>
+    <div id="players"></div>
+    <h2 style="margin-top:18px">기록</h2>
+    <div id="log"></div>
+  </aside>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(5,14,12,.88);display:grid;place-items:center;padding:16px;z-index:10}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:24px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
+.box h2{margin:0 0 10px;font-size:34px;line-height:1.05}
+.box ol,.box ul{padding-left:20px;margin:6px 0 14px}.box li{margin:4px 0}
+.box h3{margin:16px 0 4px;font-size:20px}
+.rank{width:100%;border-collapse:collapse;margin:12px 0}
+.rank td{padding:10px 6px;border-bottom:1px solid var(--line)}
+.rank td:last-child{text-align:right;font-family:"Black Han Sans";font-size:22px}
+.rank .first td{color:var(--gold)}
+.box .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+</style>
+<div class="ov hide" id="pass"><div class="box" style="text-align:center">
+  <h2 id="passName"></h2>
+  <p style="color:var(--mute)">다른 사람은 화면을 보지 마세요. 기기를 넘겨받았으면 누르세요.</p>
+  <button class="btn pri" id="passOk" style="width:100%">준비됐어요</button>
+</div></div>
+
+<div class="ov hide" id="end"><div class="box">
+  <h2 id="endTitle"></h2>
+  <div id="endReason" style="color:var(--mute)"></div>
+  <table class="rank" id="endTable"></table>
+  <div class="acts"><button class="btn pri" id="again">같은 설정으로 다시</button><button class="btn" id="toSetup">설정 바꾸기</button><button class="btn" id="viewBoard">테이블 보기</button></div>
+</div></div>
+
+<div class="ov hide" id="rules"><div class="box">
+  <h2>규칙</h2>
+  <ol>
+    <li>각 플레이어는 0~10 카드 11장과 칩 10개로 시작합니다.</li>
+    <li>딜러는 플레이어마다 1~9 카드를 한 세트씩 가집니다.</li>
+    <li>라운드마다 한 명이 딜러와 대결하고, 나머지는 예측합니다.</li>
+    <li>딜러가 대결자용 세트에서 카드 1장을 앞면으로 내고, 대결자는 자기 카드 1장을 뒷면으로 냅니다.</li>
+    <li>예측하는 사람은 대결자의 카드가 더 크다고 보면 BIG, 작다고 보면 SMALL에 칩을 겁니다.</li>
+    <li>대결자가 이기면 숫자 차이만큼 칩을 얻고, 져도 칩을 잃지 않습니다.</li>
+    <li>예측이 맞으면 건 칩의 2배를 돌려받고, 틀리면 건 칩을 잃습니다.</li>
+    <li>비기면 건 칩을 그대로 돌려받습니다.</li>
+    <li>한 번 낸 카드는 버립니다(대결자 카드, 딜러 카드 모두).</li>
+    <li>모두 같은 횟수만큼 대결합니다: 2명 9번(18R), 3명 6번(18R), 4명 4번(16R), 5명 4번(20R), 6명 3번(18R), 7명 3번(21R), 8명 2번(16R), 9명 2번(18R).</li>
+    <li>마지막 라운드가 끝나면 칩이 많은 순서로 순위를 정합니다.</li>
+  </ol>
+  <h3>가정한 규칙</h3>
+  <ul>
+    <li>딜러 카드는 그 대결자 세트에 남은 카드 중에서 무작위로 나옵니다.</li>
+    <li>대결자는 딜러 카드를 본 뒤에 자기 카드를 고릅니다.</li>
+    <li>대결은 1번 자리부터 차례대로 돌아갑니다.</li>
+    <li>예측하는 사람은 칩이 있으면 1개 이상 반드시 걸어야 하고, 최대 가진 칩 전부까지 걸 수 있습니다. 칩이 0개면 그 라운드는 쉽니다.</li>
+    <li>예측은 대결자 다음 자리부터 차례로 하며, 공개 전까지 서로의 베팅은 보이지 않습니다.</li>
+    <li>낸 카드는 공개되므로 각 플레이어가 남은 카드는 누구나 볼 수 있습니다.</li>
+    <li>얻는 칩과 배당은 은행에서 나오며 은행의 칩은 무제한입니다.</li>
+    <li>칩 개수가 같으면 같은 순위입니다.</li>
+  </ul>
+  <h3>온라인 방</h3>
+  <ul>
+    <li>방장이 방을 만들고 코드나 링크를 보내면, 다른 사람이 각자 기기에서 빈 사람 자리에 들어옵니다.</li>
+    <li>컴퓨터 자리는 방장 기기가 둡니다. 방장이 창을 닫으면 컴퓨터 차례에서 멈춥니다.</li>
+    <li>새로고침하거나 잠깐 나갔다가 같은 브라우저 탭에서 같은 코드로 들어오면 자리로 돌아옵니다.</li>
+    <li>숨긴 카드는 화면에서는 가려지지만, 공유 데이터에는 들어 있습니다(친구끼리 하는 용도).</li>
+  </ul>
+  <div class="acts"><button class="btn pri" id="rulesOk">닫기</button></div>
+</div></div>
+
+<script>
+{
+/*ENGINE-START*/
+const DUELS_PER = {2:9,3:6,4:4,5:4,6:3,7:3,8:2,9:2};
+const clone = o => JSON.parse(JSON.stringify(o));
+function rngNext(s){ s.rng=(s.rng+0x6D2B79F5)>>>0; let t=s.rng; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }
+function startRound(s){
+  if(s.round>=s.totalRounds){ s.phase='over'; s.dealerCard=null; s.duelCard=null; s.dueler=-1; s.betOrder=[]; return; }
+  const d=s.round % s.n; s.dueler=d;
+  const set=s.players[d].dealerSet;
+  s.dealerCard=set.splice(Math.floor(rngNext(s)*set.length),1)[0];
+  s.duelCard=null; s.bets=Array(s.n).fill(null); s.betPos=0;
+  s.betOrder=[]; for(let k=1;k<s.n;k++){ const j=(d+k)%s.n; if(s.players[j].chips>0) s.betOrder.push(j); }
+  s.phase='duel';
+}
+function resolve(s){
+  const d=s.dueler, c=s.duelCard, k=s.dealerCard;
+  const outcome = c>k?'BIG':c<k?'SMALL':'TIE';
+  const deltas=Array(s.n).fill(0);
+  const gain=c>k?c-k:0; s.players[d].chips+=gain; deltas[d]=gain;
+  s.bets.forEach((b,j)=>{ if(!b) return;
+    if(outcome==='TIE'){ s.players[j].chips+=b.amt; }
+    else if(b.side===outcome){ s.players[j].chips+=2*b.amt; deltas[j]=b.amt; }
+    else deltas[j]=-b.amt;
+  });
+  const P=s.players[d]; P.used.push(c); P.dealerUsed.push(k); P.duels++;
+  s.history.push({round:s.round, dueler:d, dealer:k, card:c, outcome, bets:clone(s.bets), deltas, chips:s.players.map(p=>p.chips)});
+  s.round++; startRound(s);
+}
+const Game = {
+  minPlayers:2, maxPlayers:9,
+  setup(n, seed){
+    if(!(n>=2&&n<=9)) throw new Error('인원은 2~9명');
+    const s={n, rng:seed>>>0, duelsPer:DUELS_PER[n], totalRounds:n*DUELS_PER[n], round:0, phase:'duel', players:[], history:[], dealerCard:null, duelCard:null, dueler:0, bets:[], betOrder:[], betPos:0};
+    for(let i=0;i<n;i++) s.players.push({chips:10, hand:[0,1,2,3,4,5,6,7,8,9,10], used:[], dealerSet:[1,2,3,4,5,6,7,8,9], dealerUsed:[], duels:0});
+    startRound(s); return s;
+  },
+  currentPlayer(s){ return s.phase==='duel'?s.dueler : s.phase==='bet'?s.betOrder[s.betPos] : -1; },
+  legalMoves(s){
+    if(s.phase==='duel') return s.players[s.dueler].hand.map(v=>({type:'card',v}));
+    if(s.phase==='bet'){ const ch=s.players[Game.currentPlayer(s)].chips, out=[];
+      for(const side of ['BIG','SMALL']) for(let a=1;a<=ch;a++) out.push({type:'bet',side,amt:a}); return out; }
+    return [];
+  },
+  isLegal(s,m){
+    if(!m) return false;
+    if(s.phase==='duel') return m.type==='card' && s.players[s.dueler].hand.includes(m.v);
+    if(s.phase==='bet'){ const ch=s.players[Game.currentPlayer(s)].chips;
+      return m.type==='bet' && (m.side==='BIG'||m.side==='SMALL') && Number.isInteger(m.amt) && m.amt>=1 && m.amt<=ch; }
+    return false;
+  },
+  applyMove(s0, m){
+    if(!Game.isLegal(s0,m)) throw new Error('불가능한 수: '+JSON.stringify(m));
+    const s=clone(s0);
+    if(s.phase==='duel'){
+      const P=s.players[s.dueler]; P.hand.splice(P.hand.indexOf(m.v),1); s.duelCard=m.v; s.phase='bet';
+      if(s.betOrder.length===0) resolve(s);
+    } else {
+      const p=Game.currentPlayer(s); s.players[p].chips-=m.amt; s.bets[p]={side:m.side,amt:m.amt}; s.betPos++;
+      if(s.betPos>=s.betOrder.length) resolve(s);
+    }
+    return s;
+  },
+  isOver(s){ return s.phase==='over'; },
+  result(s){
+    const scores=s.players.map(p=>p.chips), mx=Math.max(...scores);
+    return { winners:scores.map((c,i)=>c===mx?i:-1).filter(i=>i>=0), scores,
+      ranks:scores.map(c=>1+scores.filter(x=>x>c).length), reason:`${s.totalRounds}라운드 종료` };
+  },
+  viewFor(s, p){
+    const v=clone(s); v.rng=null;
+    if(v.phase==='bet' && p!==v.dueler){
+      const P=v.players[v.dueler]; P.hand.push(v.duelCard); P.hand.sort((a,b)=>a-b);
+      v.duelCard=null; v.duelHidden=true;
+    }
+    if(v.phase==='bet') v.bets=v.bets.map((b,j)=> b && j!==p ? {hidden:true} : b);
+    return v;
+  }
+};
+/* ---- 컴퓨터 상대 ---- */
+function sampleK(pool,k,rand){ const a=pool.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a.slice(0,k); }
+function duelHard(hand,d,pool,left,rand){
+  // left: 이번 포함 남은 대결 수. 남은 딜러 카드 표본을 뽑아, 남은 손패 상위 카드를 가장 작은 딜러 카드부터 맞붙이는 최적 배정으로 평가
+  const S=160, samples=[]; for(let i=0;i<S;i++) samples.push(sampleK(pool,left-1,rand).sort((a,b)=>a-b));
+  let best=null,bv=-1;
+  for(const c of [...hand].sort((a,b)=>a-b)){
+    const rest=hand.filter(x=>x!==c).sort((a,b)=>b-a).slice(0,left-1);
+    let tot=0; for(const D of samples) for(let i=0;i<D.length;i++) tot+=Math.max(0,rest[i]-D[i]);
+    const val=Math.max(0,c-d)+tot/S;
+    if(val>bv+1e-9){bv=val;best=c;}
+  }
+  return best;
+}
+function duelDist(view,level,rand){
+  const P=view.players[view.dueler], H=P.hand, d=view.dealerCard, dist={};
+  H.forEach(c=>dist[c]=1/H.length);
+  if(level==='hard'){ const c=duelHard(H,d,P.dealerSet,view.duelsPer-P.duels,rand); H.forEach(x=>dist[x]=0.35/H.length+(x===c?0.65:0)); }
+  let pB=0,pS=0; H.forEach(c=>{ if(c>d)pB+=dist[c]; else if(c<d)pS+=dist[c]; }); return {pB,pS};
+}
+const AI = {
+  choose(view,p,level,rand){
+    if(view.phase==='duel'){
+      const P=view.players[p], H=P.hand, d=view.dealerCard;
+      if(level==='easy') return {type:'card',v:H[Math.floor(rand()*H.length)]};
+      if(level==='medium'){ const mx=Math.max(...H); return {type:'card',v:(mx>d&&d<=5)?mx:Math.min(...H)}; }
+      return {type:'card',v:duelHard(H,d,P.dealerSet,view.duelsPer-P.duels,rand)};
+    }
+    const ch=view.players[p].chips;
+    if(level==='easy') return {type:'bet',side:rand()<.5?'BIG':'SMALL',amt:1+Math.floor(rand()*Math.min(ch,3))};
+    const {pB,pS}=duelDist(view,level,rand);
+    const side = pB>pS?'BIG':pS>pB?'SMALL':(rand()<.5?'BIG':'SMALL');
+    const edge=Math.abs(pB-pS);
+    const amt = level==='hard' ? Math.max(1,Math.min(ch,Math.round(ch*edge*0.5))) : Math.max(1,Math.min(ch,4,Math.round(ch*edge*0.3)));
+    return {type:'bet',side,amt};
+  }
+};
+/*ENGINE-END*/
+
+/* ---- 컨트롤러 ---- */
+const COLORS=['#ec5b3a','#3d93d6','#e9c46a','#a274e8','#34c191','#f07bb3','#b5c33f','#f39a4a','#62cbe0'];
+const LV={easy:'쉬움',medium:'보통',hard:'어려움'};
+const $=id=>document.getElementById(id);
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const qs=new URLSearchParams(location.search);
+const FB=window.FIREBASE_CONFIG;
+const NET_KIND = qs.get('net')==='local' ? 'local' : (FB&&FB.databaseURL ? 'firebase' : null);
+const ss={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}}, set(k,v){try{v==null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch(e){}}};
+let ME=ss.get('bs.client'); if(!ME){ ME=Math.random().toString(36).slice(2,10)+Date.now().toString(36); ss.set('bs.client',ME); }
+let cfg={n:3,seats:[]};
+try{ const o=JSON.parse(localStorage.getItem('bigsmall.cfg')); if(o&&o.seats) cfg=o; }catch(e){}
+function fitSeats(){ while(cfg.seats.length<9){ const i=cfg.seats.length; cfg.seats.push({name:i?`컴퓨터 ${i}`:'나',type:i?'ai':'human',level:'medium'}); } }
+fitSeats();
+const saveCfg=()=>{try{localStorage.setItem('bigsmall.cfg',JSON.stringify(cfg));}catch(e){}};
+let S=null, settings=null, hist=[], reveal=null, passFor=null, lastHuman=null, timer=null, sel={card:null,side:null,amt:1}, endHidden=false;
+let mode='local', setupMode='local', room=null, roomCode=null, unsub=null, sending=false, gid=null;
+const aiRand=Math.random;
+const online=()=>mode==='online';
+const isHost=()=>online()&&!!room&&room.host===ME;
+const mySeat=()=>online()&&settings?settings.seats.findIndex(s=>s.client===ME):-1;
+const humans=()=>settings.seats.map((x,i)=>x.type==='human'?i:-1).filter(i=>i>=0);
+const nameOf=i=>esc(settings.seats[i].name||`플레이어 ${i+1}`);
+const dotOf=i=>`<span class="dot" style="background:${COLORS[i]}"></span>`;
+function showScreen(w){ ['setup','lobby','game'].forEach(x=>$(x).classList.toggle('hide',x!==w)); if(w!=='game'){ $('end').classList.add('hide'); $('pass').classList.add('hide'); } }
+function setErr(m){ $('setupErr').textContent=m||''; }
+
+/* ---- 네트워크: Firebase Realtime Database (또는 ?net=local 테스트용) ---- */
+async function makeFirebaseNet(conf){
+  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js');
+  const {getDatabase,ref,onValue,runTransaction}=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js');
+  const db=getDatabase(initializeApp(conf));
+  const dec=v=>v&&v.data?JSON.parse(v.data):null;
+  const enc=r=>r?{rev:r.rev||0,data:JSON.stringify(r),t:Date.now()}:null;
+  return {
+    subscribe(code,cb){ return onValue(ref(db,'rooms/'+code),s=>cb(dec(s.val())),e=>cb(undefined,e)); },
+    async transact(code,fn){ const res=await runTransaction(ref(db,'rooms/'+code),cur=>{ const n=fn(dec(cur)); return n===undefined?undefined:enc(n); }); return {committed:res.committed,value:dec(res.snapshot.val())}; }
+  };
+}
+function makeLocalNet(){
+  const key=c=>'bs.room.'+c, subs={}, bc=new BroadcastChannel('bigsmall');
+  const read=c=>{try{return JSON.parse(localStorage.getItem(key(c)));}catch(e){return null;}};
+  const fire=c=>(subs[c]||[]).forEach(f=>f(read(c)));
+  bc.onmessage=e=>fire(e.data);
+  return {
+    subscribe(c,cb){ (subs[c]=subs[c]||[]).push(cb); setTimeout(()=>cb(read(c)),0); return ()=>{subs[c]=(subs[c]||[]).filter(f=>f!==cb);}; },
+    async transact(c,fn){ const n=fn(read(c)); if(n===undefined) return {committed:false,value:read(c)};
+      if(n===null) localStorage.removeItem(key(c)); else localStorage.setItem(key(c),JSON.stringify(n));
+      bc.postMessage(c); setTimeout(()=>fire(c),0); return {committed:true,value:n}; }
+  };
+}
+let netP=null;
+function getNet(){ if(!netP) netP=(NET_KIND==='local'?Promise.resolve(makeLocalNet()):makeFirebaseNet(FB)).catch(e=>{netP=null;throw e;}); return netP; }
+function firstValue(net,code){ return new Promise((res,rej)=>{ let done=false,u=null; u=net.subscribe(code,(v,e)=>{ if(done)return; done=true; Promise.resolve().then(()=>u&&u()); e?rej(e):res(v); }); }); }
+const genCode=()=>Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
+const roomLink=c=>location.origin+location.pathname+'?room='+c;
+
+async function createRoom(){
+  const net=await getNet();
+  const seats=cfg.seats.slice(0,cfg.n).map((s,i)=>({ name:i===0?((s.name&&s.name!=='나')?s.name:'방장'):s.type==='ai'?(s.name||`컴퓨터 ${i}`):'', type:i===0?'human':s.type, level:s.level, client:i===0?ME:null }));
+  for(let k=0;k<8;k++){
+    const code=genCode(), r={code,host:ME,status:'lobby',n:cfg.n,seats,state:null,rev:0,gid:null,created:Date.now()};
+    const res=await net.transact(code,cur=>cur?undefined:r);
+    if(res.committed){ saveCfg(); enterRoom(code); return; }
+  }
+  throw new Error('방을 만들지 못했어요. 다시 시도해 주세요.');
+}
+async function joinRoom(code,name){
+  const net=await getNet();
+  if(!/^[A-Z]{4}$/.test(code)) throw new Error('방 코드는 영문 4글자예요.');
+  if(!await firstValue(net,code)) throw new Error('그 코드의 방을 찾을 수 없어요.');
+  let why='';
+  const res=await net.transact(code,r=>{
+    if(!r) return null;
+    if(r.seats.some(s=>s.client===ME)) return undefined;
+    if(r.status!=='lobby'){ why='이미 게임이 시작된 방이에요.'; return undefined; }
+    const i=r.seats.findIndex(s=>s.type==='human'&&!s.client);
+    if(i<0){ why='빈 자리가 없어요.'; return undefined; }
+    r.seats[i].client=ME; r.seats[i].name=name||`플레이어 ${i+1}`; return r;
+  });
+  if(res.value&&res.value.seats.some(s=>s.client===ME)) enterRoom(code); else throw new Error(why||'참가하지 못했어요.');
+}
+async function enterRoom(code){
+  const net=await getNet();
+  if(unsub) unsub();
+  mode='online'; roomCode=code; room=null; S=null; gid=null; ss.set('bs.room',code);
+  try{ history.replaceState(null,'',location.pathname+'?room='+code+(NET_KIND==='local'?'&net=local':'')); }catch(e){}
+  unsub=net.subscribe(code,onRoom);
+}
+function leaveRoom(msg){
+  if(unsub) unsub(); unsub=null; clearTimeout(timer);
+  mode='local'; room=null; roomCode=null; S=null; settings=null; reveal=null; ss.set('bs.room',null);
+  try{ history.replaceState(null,'',location.pathname+(NET_KIND==='local'?'?net=local':'')); }catch(e){}
+  showScreen('setup'); renderSetup(); setErr(msg||''); render();
+}
+function onRoom(r,err){
+  if(err){ setErr('연결 오류: '+(err.message||err)); return; }
+  if(!r){ leaveRoom('방이 닫혔어요.'); return; }
+  if(!r.seats.some(s=>s.client===ME)){ leaveRoom('이 방에 자리가 없어요. 방 코드로 다시 참가해 주세요.'); return; }
+  room=r; settings={n:r.n,seats:r.seats}; sending=false;
+  if(r.status==='lobby'){ S=null; gid=null; showScreen('lobby'); renderLobby(); render(); return; }
+  const prev=S;
+  if(r.gid!==gid){ gid=r.gid; reveal=null; endHidden=false; $('end').classList.add('hide'); }
+  else if(prev&&r.state.history.length>prev.history.length) reveal=r.state.history[r.state.history.length-1];
+  S=r.state; sel=prev&&prev.round===S.round&&prev.phase===S.phase&&Game.currentPlayer(prev)===Game.currentPlayer(S)?sel:{card:null,side:null,amt:1};
+  showScreen('game'); step();
+}
+async function roomTx(fn){ try{ const net=await getNet(); return await net.transact(roomCode,fn); }catch(e){ sending=false; setErr(e.message); render(); } }
+function sendMove(m){
+  const rev=room.rev; sending=true; render();
+  roomTx(r=>{ if(!r) return null; if(r.rev!==rev||r.status!=='playing') return undefined;
+    const cp=Game.currentPlayer(r.state), seat=r.seats[cp];
+    if(!seat||!(seat.client===ME||(seat.type==='ai'&&r.host===ME))||!Game.isLegal(r.state,m)) return undefined;
+    r.state=Game.applyMove(r.state,m); r.rev=rev+1; return r; })
+  .then(res=>{ if(res&&!res.committed){ sending=false; render(); } });
+}
+function hostStart(){
+  roomTx(r=>{ if(!r||r.host!==ME) return r||null; if(r.seats.some(s=>s.type==='human'&&!s.client)) return undefined;
+    const seed=(Math.random()*2**32)>>>0; r.status='playing'; r.gid=seed; r.state=Game.setup(r.n,seed); r.rev=(r.rev||0)+1; return r; });
+}
+function hostToLobby(){ roomTx(r=>{ if(!r||r.host!==ME) return r||null; r.status='lobby'; r.state=null; r.gid=null; r.rev=(r.rev||0)+1; return r; }); }
+async function lobbyLeave(){
+  if(isHost()) await roomTx(()=>null);
+  else await roomTx(r=>{ if(!r) return null; r.seats.forEach(s=>{ if(s.client===ME){ s.client=null; s.name=''; } }); r.rev=(r.rev||0)+1; return r; });
+  leaveRoom('');
+}
+function renderLobby(){
+  const host=isHost(), empty=room.seats.filter(s=>s.type==='human'&&!s.client).length;
+  $('lbCode').textContent=roomCode; $('lbLink').value=roomLink(roomCode);
+  $('lbSeats').innerHTML=room.seats.map((s,i)=>`<div class="lseat">${dotOf(i)}<span class="nm">${s.type==='ai'?esc(s.name):s.client?esc(s.name):'<span class="mute">빈 자리 · 참가 대기</span>'}</span>
+    <span class="tag">${s.type==='ai'?'컴퓨터 · '+LV[s.level]:s.client===room.host?'방장':'사람'}${s.client===ME?' · 나':''}</span></div>`).join('');
+  $('lbMsg').textContent= host ? (empty?`친구에게 코드나 링크를 보내 주세요. 빈 자리 ${empty}개가 모두 차면 시작할 수 있어요.`:'모두 모였어요. 게임을 시작하세요.') : '방장이 게임을 시작하면 바로 시작돼요.';
+  $('lbStart').classList.toggle('hide',!host); $('lbStart').disabled=empty>0;
+  $('lbLeave').textContent=host?'방 닫기':'방 나가기';
+}
+$('lbStart').onclick=hostStart;
+$('lbLeave').onclick=lobbyLeave;
+$('lbCopy').onclick=()=>{ const t=$('lbLink').value; $('lbLink').select(); if(navigator.clipboard) navigator.clipboard.writeText(t).then(()=>$('lbCopy').textContent='복사했어요',()=>{}); };
+
+/* ---- 시작 화면 ---- */
+function renderSetup(){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===setupMode));
+  const needNet=setupMode!=='local';
+  $('netMsg').classList.toggle('hide',!(needNet&&!NET_KIND));
+  $('pLocalCreate').classList.toggle('hide',setupMode==='join');
+  $('pJoin').classList.toggle('hide',setupMode!=='join');
+  $('startBtn').textContent=setupMode==='create'?'방 만들기':'게임 시작';
+  $('startBtn').disabled=$('joinBtn').disabled=needNet&&!NET_KIND;
+  $('counts').innerHTML=[2,3,4,5,6,7,8,9].map(n=>`<button data-n="${n}" class="${n===cfg.n?'on':''}">${n}</button>`).join('')+`<small>${cfg.n}명 · 각자 ${DUELS_PER[cfg.n]}번 대결 · 총 ${cfg.n*DUELS_PER[cfg.n]}라운드</small>`;
+  const cr=setupMode==='create';
+  $('seats').innerHTML=cfg.seats.slice(0,cfg.n).map((s,i)=>{
+    const t=cr&&i===0?'human':s.type, nameIn=`<input data-i="${i}" data-f="name" value="${esc(s.name)}" maxlength="12" aria-label="${i+1}번 자리 이름">`;
+    const nameCell= cr&&i>0&&t==='human' ? '<span class="mute">참가자가 들어올 자리</span>' : nameIn;
+    const seg= cr&&i===0 ? '<span class="tag">방장 (나)</span>' : `<div class="seg"><button data-i="${i}" data-t="human" class="${t==='human'?'on':''}">사람</button><button data-i="${i}" data-t="ai" class="${t==='ai'?'on':''}">컴퓨터</button></div>`;
+    return `<div class="seat">${dotOf(i)}${nameCell}${seg}<select data-i="${i}" data-f="level" class="${t==='ai'?'':'hide'}" aria-label="난이도">${Object.entries(LV).map(([k,v])=>`<option value="${k}" ${s.level===k?'selected':''}>${v}</option>`).join('')}</select></div>`; }).join('');
+}
+document.querySelector('.tabs').onclick=e=>{ const m=e.target.dataset.m; if(m){ setupMode=m; setErr(''); renderSetup(); } };
+$('counts').onclick=e=>{const n=+e.target.dataset.n; if(n){cfg.n=n;renderSetup();}};
+$('seats').onclick=e=>{const t=e.target.dataset.t; if(t){const i=+e.target.dataset.i,x=cfg.seats[i]; x.type=t; if(t==='human'&&/^컴퓨터 \d+$/.test(x.name)) x.name=`플레이어 ${i+1}`; if(t==='ai'&&/^플레이어 \d+$/.test(x.name)) x.name=`컴퓨터 ${i}`; renderSetup();}};
+$('seats').oninput=e=>{const f=e.target.dataset.f; if(f) cfg.seats[+e.target.dataset.i][f]=e.target.value;};
+$('seats').onchange=$('seats').oninput;
+$('joinCode').oninput=e=>{ e.target.value=e.target.value.toUpperCase().replace(/[^A-Z]/g,''); };
+
+function startLocal(){
+  mode='local'; settings={n:cfg.n,seats:clone(cfg.seats.slice(0,cfg.n))}; saveCfg();
+  S=Game.setup(settings.n,(Math.random()*2**32)>>>0); hist=[]; reveal=null; passFor=null; lastHuman=null; endHidden=false; sel={card:null,side:null,amt:1};
+  showScreen('game'); step();
+}
+const busy=async(btn,fn)=>{ setErr(''); btn.disabled=true; try{ await fn(); }catch(e){ setErr(e.message||String(e)); } btn.disabled=false; };
+$('startBtn').onclick=()=> setupMode==='create' ? busy($('startBtn'),createRoom) : startLocal();
+$('joinBtn').onclick=()=>busy($('joinBtn'),()=>{ try{localStorage.setItem('bigsmall.name',$('joinName').value);}catch(e){} return joinRoom($('joinCode').value.trim(),$('joinName').value.trim()); });
+$('again').onclick=()=> online() ? hostStart() : startLocal();
+$('toSetup').onclick=()=>{ if(online()){ isHost()?hostToLobby():leaveRoom(''); return; } toSetup(); };
+function toSetup(){ clearTimeout(timer); S=null; showScreen('setup'); renderSetup(); render(); }
+$('bNew').onclick=()=> online() ? leaveRoom('방에서 나왔어요. 같은 코드로 다시 들어가면 자리로 돌아갈 수 있어요.') : toSetup();
+$('viewBoard').onclick=()=>{endHidden=true;$('end').classList.add('hide');};
+$('bRules').onclick=()=>$('rules').classList.remove('hide');
+$('rulesOk').onclick=()=>$('rules').classList.add('hide');
+$('bUndo').onclick=()=>{ if(online()||!hist.length) return; clearTimeout(timer); S=hist.pop(); reveal=null; endHidden=false; $('end').classList.add('hide'); sel={card:null,side:null,amt:1}; step(); };
+$('passOk').onclick=()=>{lastHuman=passFor;passFor=null;render();};
+
+/* ---- 진행 ---- */
+function viewer(){ if(online()) return mySeat();
+  const hs=humans(); if(hs.length===1) return hs[0]; if(!hs.length) return -1;
+  const cp=Game.currentPlayer(S); return (cp>=0&&settings.seats[cp].type==='human'&&lastHuman===cp)?cp:-1; }
+function step(){
+  clearTimeout(timer); render(); if(!S) return;
+  if(reveal){ if(online()||!humans().length) timer=setTimeout(()=>{reveal=null;step();},online()?2800:1700); return; }
+  if(Game.isOver(S)){ if(!endHidden) showEnd(); return; }
+  const cp=Game.currentPlayer(S), seat=settings.seats[cp];
+  if(seat.type==='ai'){
+    if(!online()||isHost()) timer=setTimeout(()=>{ const m=AI.choose(Game.viewFor(S,cp),cp,seat.level,aiRand); online()?sendMove(m):doMove(m,false); }, S.phase==='duel'?650:450);
+  } else if(!online()&&humans().length>1&&lastHuman!==cp){ passFor=cp; render(); }
+}
+function doMove(m,human){
+  if(online()) return sendMove(m);
+  if(human&&humans().length===1) hist.push(S);
+  const r=S.round; S=Game.applyMove(S,m);
+  if(S.round!==r) reveal=S.history[S.history.length-1];
+  sel={card:null,side:null,amt:1}; step();
+}
+
+function cardHtml(v,cls=''){ return v==null?`<div class="card empty ${cls}"></div>`:`<div class="card ${cls}" data-v="${v}">${v}</div>`; }
+function chipHtml(i,amt){ return `<span class="chip"><span class="c" style="background:${COLORS[i]}">${amt}</span>${nameOf(i)}</span>`; }
+
+function render(){
+  $('bUndo').classList.toggle('hide',online());
+  $('bUndo').disabled=!(settings&&!online()&&humans().length===1&&hist.length);
+  $('bNew').textContent=online()?'방 나가기':'새 게임';
+  if(!S){ $('roundInfo').textContent=online()&&roomCode?`방 ${roomCode}`:''; return; }
+  const v=Game.viewFor(S,viewer()), R=reveal;
+  const shown=R?Math.min(R.round+1,S.totalRounds):Math.min(S.round+1,S.totalRounds);
+  $('roundInfo').textContent=(online()?`방 ${roomCode} · `:'')+`라운드 ${shown} / ${S.totalRounds}`;
+  let dealer,duel,d,bets,zoneWin='';
+  if(R){ d=R.dueler; dealer=cardHtml(R.dealer,'dealer'); duel=cardHtml(R.card,'pop'); bets=R.bets; zoneWin=R.outcome; }
+  else if(v.phase==='over'){ d=-1; dealer=cardHtml(null); duel=cardHtml(null); bets=[]; }
+  else { d=v.dueler; dealer=cardHtml(v.dealerCard,'dealer pop'); duel=v.phase==='duel'?cardHtml(null):v.duelHidden?`<div class="card back pop"></div>`:cardHtml(v.duelCard); bets=v.bets; }
+  const zone=side=>(bets||[]).map((b,j)=>b&&b.side===side?chipHtml(j,b.amt):'').join('')||'<span class="sub">아직 없음</span>';
+  let html=`<div class="zone big ${zoneWin==='BIG'?'win':''}"><h3>BIG</h3><div class="sub">딜러보다 크다</div><div class="bets">${zone('BIG')}</div></div>
+   <div class="center"><div class="who">딜러</div>${dealer}<div class="vs">VS</div>${duel}<div class="who">${d>=0?nameOf(d):'—'}</div></div>
+   <div class="zone small ${zoneWin==='SMALL'?'win':''}"><h3>SMALL</h3><div class="sub">딜러보다 작다</div><div class="bets">${zone('SMALL')}</div></div>`;
+  if(R){
+    const head=R.outcome==='TIE'?`무승부! ${R.card} = ${R.dealer} · 베팅은 모두 돌려받아요`:`${R.outcome}! ${nameOf(R.dueler)} ${R.card} vs 딜러 ${R.dealer}`;
+    html+=`<div class="result"><h3>${head}</h3>${R.deltas.map((x,j)=>(j===R.dueler||R.bets[j])?`<span class="d">${dotOf(j)} ${nameOf(j)} <b class="${x>0?'plus':x<0?'minus':''}">${x>0?'+':''}${x}</b></span>`:'').join('')}
+      ${online()||humans().length?`<button class="btn pri" id="nextBtn">${online()?'확인':Game.isOver(S)?'결과 보기':'다음 라운드'}</button>`:''}</div>`;
+  }
+  $('felt').innerHTML=html;
+  if($('nextBtn')) $('nextBtn').onclick=()=>{reveal=null;step();};
+  const cp=Game.currentPlayer(S);
+  let st='';
+  if(R) st='결과를 확인하세요.';
+  else if(v.phase==='over') st='게임이 끝났습니다.';
+  else { const P=v.players[v.dueler];
+    st=v.phase==='duel'?`<b>${nameOf(cp)}</b>님이 딜러 카드 ${v.dealerCard}에 맞설 카드를 고르는 중…`:`<b>${nameOf(cp)}</b>님이 예측하는 중… (${S.betPos+1}/${S.betOrder.length})`;
+    st+=` · 딜러가 ${nameOf(v.dueler)}님에게 낼 남은 카드: ${P.dealerSet.join(' ')||'없음'}`; }
+  $('status').innerHTML=st;
+  renderAction(v,cp); renderPlayers(v,cp);
+  $('log').innerHTML=S.history.slice().reverse().map(h=>`<div><span class="r">R${h.round+1}</span>${nameOf(h.dueler)} ${h.card} vs 딜러 ${h.dealer} → <b>${h.outcome==='TIE'?'무승부':h.outcome}</b><br><span class="mute">${h.deltas.map((x,j)=>(j===h.dueler||h.bets[j])?`${nameOf(j)} ${x>0?'+':''}${x}`:'').filter(Boolean).join(' · ')}</span></div>`).join('')||'<span class="mute">아직 기록이 없습니다.</span>';
+  $('pass').classList.toggle('hide',passFor==null);
+  if(passFor!=null) $('passName').innerHTML=`${dotOf(passFor)} ${nameOf(passFor)}님 차례입니다`;
+}
+
+function renderAction(v,cp){
+  const A=$('action'); A.onclick=null;
+  if(reveal||v.phase==='over'||cp<0||settings.seats[cp].type!=='human'||passFor!=null||viewer()!==cp||sending){
+    A.innerHTML=v.phase==='over'?'<h3>게임 종료</h3><p>새 게임이나 같은 설정으로 다시 할 수 있어요.</p>'
+      : sending?'<h3>보내는 중…</h3><p>잠시만 기다려 주세요.</p>'
+      : `<h3>기다리는 중</h3><p>${cp>=0&&!reveal?nameOf(cp)+'님 차례입니다.':'다음 라운드를 준비하고 있어요.'}${online()&&cp>=0&&settings.seats[cp].type==='ai'&&!isHost()?' 컴퓨터 자리는 방장 기기가 둡니다.':''}</p>`;
+    return; }
+  const me=v.players[cp];
+  if(v.phase==='duel'){
+    A.innerHTML=`<h3>딜러 카드 ${v.dealerCard} · 카드를 고르세요</h3>
+     <p>이기면 차이만큼 칩을 얻고, 져도 잃지 않아요. 이번 포함 대결 ${v.duelsPer-me.duels}번 남음 · 딜러 남은 카드 ${me.dealerSet.join(' ')||'없음'}</p>
+     <div class="hand">${[0,1,2,3,4,5,6,7,8,9,10].map(c=>me.hand.includes(c)?`<button data-c="${c}" class="${sel.card===c?'sel':''}" aria-label="${c}">${c}</button>`:`<button class="used" disabled>${c}</button>`).join('')}</div>
+     <div class="row"><button class="btn pri" id="playBtn" ${sel.card==null?'disabled':''}>${sel.card==null?'카드를 고르세요':`${sel.card}을(를) 뒷면으로 내기`}</button>
+     ${sel.card!=null?`<span class="odds">${sel.card>v.dealerCard?`이기면 +${sel.card-v.dealerCard}칩`:sel.card===v.dealerCard?'비김':'짐 (칩은 잃지 않음)'}</span>`:''}</div>`;
+    A.querySelector('.hand').onclick=e=>{const c=e.target.dataset.c; if(c!=null){sel.card=+c;renderAction(v,cp);}};
+    $('playBtn').onclick=()=>{ if(sel.card!=null) doMove({type:'card',v:sel.card},true); };
+    return;
+  }
+  const P=v.players[v.dueler], ch=me.chips; sel.amt=Math.min(Math.max(1,sel.amt),ch);
+  const H=P.hand, nb=H.filter(c=>c>v.dealerCard).length, ns=H.filter(c=>c<v.dealerCard).length;
+  A.innerHTML=`<h3>${nameOf(v.dueler)}님의 카드는 딜러 ${v.dealerCard}보다?</h3>
+   <p>${nameOf(v.dueler)}님 남은 카드 ${H.join(' ')} — 더 큰 카드 ${nb}장, 더 작은 카드 ${ns}장. 맞히면 건 칩의 2배를 받아요.</p>
+   <div class="row"><button class="side big ${sel.side==='BIG'?'on':''}" data-s="BIG">BIG</button><button class="side small ${sel.side==='SMALL'?'on':''}" data-s="SMALL">SMALL</button></div>
+   <div class="row"><span>칩</span><div class="amt"><button id="am">−</button><span class="v num">${sel.amt}</span><button id="ap">+</button></div>
+   <button class="btn" data-q="1">1개</button><button class="btn" data-q="h">절반</button><button class="btn" data-q="a">전부</button><span class="odds">보유 ${ch}개</span></div>
+   <div class="row"><button class="btn pri" id="betBtn" ${sel.side?'':'disabled'}>${sel.side?`${sel.side}에 ${sel.amt}개 걸기`:'BIG 또는 SMALL을 고르세요'}</button></div>`;
+  A.onclick=e=>{ const t=e.target; let ch2=false;
+    if(t.dataset.s){sel.side=t.dataset.s;ch2=true;}
+    if(t.id==='am'){sel.amt=Math.max(1,sel.amt-1);ch2=true;} if(t.id==='ap'){sel.amt=Math.min(ch,sel.amt+1);ch2=true;}
+    if(t.dataset.q){sel.amt=t.dataset.q==='1'?1:t.dataset.q==='h'?Math.max(1,Math.floor(ch/2)):ch;ch2=true;}
+    if(t.id==='betBtn'&&sel.side){A.onclick=null;doMove({type:'bet',side:sel.side,amt:sel.amt},true);return;}
+    if(ch2) renderAction(v,cp); };
+}
+
+function renderPlayers(v,cp){
+  const mine=mySeat();
+  $('players').innerHTML=v.players.map((p,i)=>{
+    const s=settings.seats[i], b=v.phase!=='over'&&!reveal?v.bets[i]:null;
+    const role=v.phase==='over'||reveal?'':i===v.dueler?'<span class="badge duel">대결</span>':b?'<span class="badge">베팅 완료</span>':p.chips>0?'<span class="badge">예측</span>':'<span class="badge">쉼</span>';
+    const pending=b&&b.amt?` <small>(-${b.amt} 걸림)</small>`:'';
+    return `<div class="pl ${i===cp&&!reveal?'cur':''}" style="--pc:${COLORS[i]}"><div class="top"><span class="nm">${nameOf(i)}</span><span class="tag">${s.type==='ai'?'컴퓨터 · '+LV[s.level]:online()&&i===mine?'나':'사람'}</span>${role}<span class="chips">${p.chips}<small> 칩${pending}</small></span></div>
+     <div class="minis">${[0,1,2,3,4,5,6,7,8,9,10].map(c=>`<span class="${p.hand.includes(c)?'':'u'}">${c}</span>`).join('')}</div>
+     <div class="meta">대결 ${p.duels}/${v.duelsPer}</div></div>`; }).join('');
+}
+
+function showEnd(){
+  const r=Game.result(S), order=r.scores.map((c,i)=>i).sort((a,b)=>r.scores[b]-r.scores[a]);
+  $('endTitle').innerHTML=r.winners.length>1?`공동 우승: ${r.winners.map(nameOf).join(', ')}`:`${nameOf(r.winners[0])} 우승!`;
+  $('endReason').textContent=`${r.reason} · 칩이 많은 순서로 순위를 정했어요.`;
+  $('endTable').innerHTML=order.map(i=>`<tr class="${r.ranks[i]===1?'first':''}"><td>${r.ranks[i]}위</td><td>${dotOf(i)} ${nameOf(i)}</td><td>${r.scores[i]}칩</td></tr>`).join('');
+  const guest=online()&&!isHost();
+  $('again').disabled=guest; $('again').textContent=guest?'방장만 다시 시작할 수 있어요':'같은 설정으로 다시';
+  $('toSetup').textContent=online()?(isHost()?'대기실로':'방 나가기'):'설정 바꾸기';
+  $('end').classList.remove('hide');
+}
+
+/* ---- 시작 ---- */
+try{ $('joinName').value=localStorage.getItem('bigsmall.name')||''; }catch(e){}
+const savedRoom=ss.get('bs.room'), urlRoom=(qs.get('room')||'').toUpperCase();
+if(NET_KIND&&savedRoom&&(!urlRoom||urlRoom===savedRoom)) enterRoom(savedRoom).catch(e=>setErr(e.message));
+else if(urlRoom){ setupMode='join'; $('joinCode').value=urlRoom; }
+renderSetup(); render();
+}
+</script>
+</body>
+</html>
